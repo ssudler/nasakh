@@ -1,8 +1,7 @@
 import '@src/Popup.css';
-import { t } from '@extension/i18n';
-import { PROJECT_URL_OBJECT, useStorage, withErrorBoundary, withSuspense } from '@extension/shared';
+import { useStorage, withErrorBoundary, withSuspense } from '@extension/shared';
 import { exampleThemeStorage } from '@extension/storage';
-import { cn, ErrorDisplay, LoadingSpinner, ToggleButton } from '@extension/ui';
+import { cn, ErrorDisplay, LoadingSpinner } from '@extension/ui';
 
 const notificationOptions = {
   type: 'basic',
@@ -13,9 +12,6 @@ const notificationOptions = {
 
 const Popup = () => {
   const { isLight } = useStorage(exampleThemeStorage);
-  const logo = isLight ? 'popup/logo_vertical.svg' : 'popup/logo_vertical_dark.svg';
-
-  const goGithubSite = () => chrome.tabs.create(PROJECT_URL_OBJECT);
 
   const injectContentScript = async () => {
     const [tab] = await chrome.tabs.query({ currentWindow: true, active: true });
@@ -24,10 +20,43 @@ const Popup = () => {
       chrome.notifications.create('inject-error', notificationOptions);
     }
 
-    await chrome.scripting
+    chrome.scripting
       .executeScript({
         target: { tabId: tab.id! },
-        files: ['/content-runtime/example.iife.js', '/content-runtime/all.iife.js'],
+        func: async () => {
+          document
+            .querySelector('ytd-button-renderer.ytd-video-description-transcript-section-renderer')
+            .querySelector('span')
+            .click();
+
+          const awaitElement = selector =>
+            new Promise(resolve => {
+              const mutationObserver = new MutationObserver(() => {
+                const object = document.querySelector(selector);
+
+                if (document.querySelector(selector)) {
+                  mutationObserver.disconnect();
+                  resolve(object);
+                }
+              });
+
+              mutationObserver.observe(document.body, {
+                childList: true,
+                subtree: true,
+              });
+            });
+
+          const transcriptContainer = await awaitElement('yt-section-list-renderer');
+
+          return [...transcriptContainer.querySelectorAll('.ytAttributedStringHost.ytAttributedStringLinkInheritColor')]
+            .map(t => t.textContent)
+            .join(' ');
+        },
+      })
+      .then(async injectionResults => {
+        for (const { result } of injectionResults) {
+          await navigator.clipboard.writeText(result);
+        }
       })
       .catch(err => {
         // Handling errors related to other paths
@@ -39,22 +68,14 @@ const Popup = () => {
 
   return (
     <div className={cn('App', isLight ? 'bg-slate-50' : 'bg-gray-800')}>
-      <header className={cn('App-header', isLight ? 'text-gray-900' : 'text-gray-100')}>
-        <button onClick={goGithubSite}>
-          <img src={chrome.runtime.getURL(logo)} className="App-logo" alt="logo" />
-        </button>
-        <p>
-          Edit <code>pages/popup/src/Popup.tsx</code>
-        </p>
+      <header className={cn('h-100 flex-end flex flex-col', isLight ? 'text-gray-900' : 'text-gray-100')}>
+        <h1>Nasakh</h1>
+        <p>Copy transcripts from YouTube videos</p>
         <button
-          className={cn(
-            'mt-4 rounded px-4 py-1 font-bold shadow hover:scale-105',
-            isLight ? 'bg-blue-200 text-black' : 'bg-gray-700 text-white',
-          )}
+          className={cn('mt-4 rounded px-4 py-1 font-bold shadow hover:bg-gray-600', 'bg-gray-700 text-white')}
           onClick={injectContentScript}>
-          {t('injectButton')}
+          Copy video transcript
         </button>
-        <ToggleButton>{t('toggleTheme')}</ToggleButton>
       </header>
     </div>
   );
